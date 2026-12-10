@@ -1,0 +1,52 @@
+# Virtual environment
+venv/
+.env/
+
+# Large dataset (9.6GB - 1,787 images at 6000x4000)
+images_handheld/
+
+# Generated data directories (created by scripts)
+data/retinex/
+data/splits/
+
+# Checkpoints (can be large)
+checkpoints/
+*.pth
+*.pt
+
+# Logs
+logs/
+tensorboard/
+*.log
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb.checkpoints
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project state (contains local paths)
+STATE.md
+
+# Optional: local config overrides
+config.local.yaml

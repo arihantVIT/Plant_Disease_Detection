@@ -1,0 +1,211 @@
+# Northern Maize Leaf Blight Detection - Reproduction Config
+# All hyperparameters and paths for the training/eval pipeline
+
+# ============================================================
+# Data
+# ============================================================
+data:
+  images_dir: "images_handheld"
+  annotations_csv: "annotations_handheld.csv"
+  retinex_dir: "data/retinex"
+  splits_dir: "data/splits"
+  train_csv: "data/splits/train.csv"
+  val_csv: "data/splits/val.csv"
+  test_csv: "data/splits/test.csv"
+
+  # Cleaning
+  drop_zero_boxes: false         # Keep x1=y1=x2=y2=0 (healthy plant images, negative samples)
+  fix_corner_order: true         # Ensure x1<x2, y1<y2
+  drop_degenerate: true          # Drop zero-area boxes after fix
+
+  # Split
+  split_ratios: [0.5, 0.4, 0.1]  # train, val, test (5:4:1)
+  split_seed: 42
+  stratify_by: "num_boxes"       # Stratify by boxes per image
+
+  # Retinex preprocessing (applied to ALL images offline)
+  retinex:
+    enabled: true
+    sigma: 30                    # Gaussian sigma for high-pass filter M = δ - G(σ)
+    per_channel: true            # Apply per RGB channel (vs luminance only)
+    clip_range: [0, 255]         # Output clipping
+    dtype: "uint8"
+
+# ============================================================
+# Model Architecture
+# ============================================================
+model:
+  backbone:
+    name: "resnet101"
+    pretrained: true
+    frozen_stages: 0             # 0 = train all; >0 = freeze early stages
+    out_channels: 256            # FPN output channels
+
+  # Feature pyramid levels (mapped from paper's 4 layers)
+  fpn:
+    in_channels_list: [512, 1024, 2048, 2048]  # C3, C4, C5, P6
+    out_channels: 256
+    use_p6: true                 # Add P6 via 3x3 stride-2 on C5
+
+  # RPN Head (Exact paper: 7 conv layers shared across levels)
+  rpn_head:
+    in_channels: 256
+    mid_channels: [1024, 1024, 256, 512, 512, 512, 512]  # conv1..7 channels
+    kernel_sizes: [3, 1, 1, 1, 1, 1, 1]
+    num_anchors_per_level: 12    # 4 scales × 3 ratios
+    anchor_scales: [20, 40, 80, 160]  # Paper's absolute scales (on input image)
+    anchor_ratios: [1.0, 0.5, 2.0]    # 1:1, 1:2, 2:1
+    anchor_strides: [5, 10, 20, 40]   # Paper's feature map strides
+
+  # Transmission Module (Exact paper)
+  transmission_module:
+    enabled: true
+    lower_conv_channels: 256     # Two 3x3 convs on lower feature
+    deconv_channels: 256         # 4x4 deconv on higher feature (stride 2)
+    deconv_kernel: 4
+    deconv_stride: 2
+    deconv_padding: 1
+    fusion_conv_channels: 256    # 3x3 conv after element-wise sum
+
+  # Detection Head (4 conv layers shared)
+  detection_head:
+    in_channels: 256
+    num_convs: 4
+    conv_channels: 256
+    kernel_size: 3
+    num_classes: 2               # background + NLB
+    cls_activation: "softmax"    # Paper: Softmax classifier
+
+  # Anchor generation (for decoding)
+  anchors:
+    feature_strides: [8, 16, 32, 64]  # Actual ResNet-FPN strides
+    base_scales: [32, 64, 128, 256]   # FPN-relative (adapted from paper's 20/40/80/160)
+    ratios: [1.0, 0.5, 2.0]
+    scales_per_octave: 1
+    # Paper uses absolute scales {20,40,80,160} at strides {5,10,20,40}
+    # We adapt: base_scale ≈ stride * 4,8,16,32 → {32,128,512,2048} clipped to reasonable
+    # Using standard FPN scales for training stability
+
+# ============================================================
+# Loss Functions
+# ============================================================
+loss:
+  cls:
+    type: "softmax_ohem"         # Softmax + Online Hard Example Mining
+    num_classes: 2
+    pos_iou_thresh: 0.5          # IoU > 0.5 → positive
+    neg_iou_thresh: 0.3          # IoU < 0.3 → negative
+    ignore_iou_range: [0.3, 0.5] # 0.3-0.5 ignored
+    ohem_neg_pos_ratio: 3        # Keep 3× negatives per positive
+    ohem_conf_thresh: 0.99       # Drop negatives with bg_conf > 0.99 (paper)
+
+  reg:
+    type: "giou"                 # Generalized IoU loss
+    weight: 1.0                  # λ in L = L_cls + λ*L_reg
+
+  total_weight: 1.0              # Overall loss multiplier
+
+# ============================================================
+# Training
+# ============================================================
+train:
+  # Resolution & Batch
+  primary_resolution: 320        # Primary: 320x320
+  stretch_resolution: 512        # Stretch goal: 512x512
+  batch_size_320: 16
+  batch_size_512: 4
+  grad_accum_steps_512: 4        # Effective batch = 16
+
+  # Optimizer
+  optimizer:
+    type: "SGD"
+    lr: 0.001
+    momentum: 0.9
+    weight_decay: 0.0005
+    nesterov: true
+
+  # LR Schedule: MultiStep, 1/25 final (0.001 → 0.00004)
+  lr_scheduler:
+    type: "MultiStepLR"
+    milestones: [20000, 40000]
+    gamma: 0.2                   # 1/5 per step → 1/25 total
+
+  # Iterations
+  max_iterations: 60000
+  log_interval: 100
+  eval_interval: 5000
+  checkpoint_interval: 5000
+
+  # Mixed precision
+  amp:
+    enabled_320: false
+    enabled_512: true
+
+  # Gradient clipping
+  grad_clip:
+    enabled: true
+    max_norm: 10.0
+
+  # Augmentation (Exact paper pipeline)
+  augmentation:
+    photometric:
+      enabled: true
+      brightness_prob: 0.5
+      brightness_range: [0.5, 1.5]
+      contrast_prob: 0.5
+      contrast_range: [0.5, 1.5]
+      hue_prob: 0.5
+      hue_range: [-18, 18]       # degrees
+      saturation_prob: 0.5
+      saturation_range: [0.5, 1.5]
+      lighting_noise_prob: 0.5
+      lighting_noise_std: 0.1    # PCA jitter α ~ N(0, 0.1)
+
+    geometric:
+      enabled: true
+      crop_prob: 0.5
+      crop_min_iou_options: [0.1, 0.3, 0.5, 0.7, 0.9]
+      crop_max_trials: 50
+      expand_prob: 0.5
+      expand_ratio_range: [1.0, 4.0]
+      mirror_prob: 0.5
+
+    # Final resize & normalize
+    input_size: 320              # Overridden per resolution
+    normalize:
+      mean: [0.485, 0.456, 0.406]
+      std: [0.229, 0.224, 0.225]
+
+# ============================================================
+# Evaluation
+# ============================================================
+eval:
+  test_resolutions: [320, 512]
+  batch_size: 1
+  warmup_iters: 10
+  timed_iters: 100
+  conf_thresh: 0.01
+  nms_iou_thresh: 0.45
+  top_k: 200
+
+  metrics:
+    - "mAP@0.5"                  # VOC 2007 11-point (primary, matches paper)
+    - "mAP@[0.5:0.95]"           # COCO metric (secondary)
+    - "FPS"
+
+# ============================================================
+# Paths & Logging
+# ============================================================
+paths:
+  checkpoints_dir: "checkpoints"
+  best_model: "checkpoints/best_map.pth"
+  logs_dir: "logs"
+  tensorboard_dir: "logs/tensorboard"
+
+# ============================================================
+# Hardware & Misc
+# ============================================================
+device: "cuda"                   # "cuda" or "cpu"
+num_workers: 4
+seed: 42
+deterministic: true              # cudnn.deterministic = True
