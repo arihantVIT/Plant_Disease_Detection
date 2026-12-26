@@ -1,5 +1,7 @@
 # Northern Maize Leaf Blight Detection — Paper Reproduction
 
+[![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/arihantVIT/Plant_Disease_Detection/blob/master/colab.ipynb)
+
 **Paper:** *Northern Maize Leaf Blight Detection Under Complex Field Environment Based on Deep Learning* (Sun et al., IEEE Access 2020)
 
 **Goal:** Reproduce the three core contributions:
@@ -134,6 +136,30 @@ python inference.py --config config.yaml --checkpoint checkpoints/best_map.pth -
 | VOC mAP@0.5 | 11-point interpolation (primary) | ≥ 88.79% (320), ≥ 90% (512) |
 | COCO mAP@[0.5:0.95] | All-point, averaged over IoU thresholds | Report |
 | FPS | Batch=1, 10 warmup + 100 timed iters on RTX 3050 6GB | Report |
+
+---
+
+## Google Colab
+
+A Colab notebook is available for easy experimentation with GPU support:
+
+1. **Open in Colab:** Click the "Open in Colab" badge at the top of this README
+2. **Mount Google Drive** (optional): Upload your `images_handheld/` dataset to Google Drive
+3. **Install dependencies:**
+   ```python
+   !pip install -r requirements.txt
+   ```
+4. **Download paper:** The PDF is included in the repository
+5. **Run the notebook cells** to train, evaluate, or run inference
+
+### Colab Considerations
+
+- **Dataset:** The full `images_handheld/` dataset (~9.6GB) is too large for Colab. You'll need to:
+  - Upload a subset for testing
+  - Mount Google Drive with your data
+  - Use the Kaggle or similar dataset source
+- **GPU:** The notebook automatically uses GPU (Tesla T4 or similar) when available
+- **Runtime:** Training 60k iterations at 320×320 takes ~24-48 hours on Colab GPU
 
 ---
 
